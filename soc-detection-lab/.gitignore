@@ -1,0 +1,18 @@
+# Defense in depth: never commit VM files, ISOs, binaries, keys or real answer files here.
+*.vmx
+*.vmxf
+*.vmdk
+*.vmsd
+*.nvram
+*.iso
+*.exe
+*.msi
+*.zip
+*.pem
+*.key
+*_ed25519*
+id_*
+user-data
+autounattend.xml
+STATUS.md
+HANDOFFS.md
