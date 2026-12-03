@@ -1,7 +1,13 @@
 # cybersecurity-labs
 List of Labs and descriptions of those labs
+
+## Featured lab
+
+- **[SOC Detection Lab](soc-detection-lab/)**: Wazuh SIEM + Sysmon on a Windows 11 victim, Kali attacker, isolated LabNet, detections mapped to MITRE ATT&CK.
+
 cybersecurity-labs/
 ├── README.md
+├── soc-detection-lab/
 ├── lab-setup/
 │   ├── virtualbox-setup.md
 │   ├── kali-setup.md
