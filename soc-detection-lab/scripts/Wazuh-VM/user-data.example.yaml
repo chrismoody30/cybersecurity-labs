@@ -1,0 +1,83 @@
+#cloud-config
+# EXAMPLE - sanitized copy published by Publish-Lab.ps1: MAC addresses replaced with __NICn_MAC__.
+# ======================================================================================
+# Ubuntu Server 24.04 autoinstall for the Wazuh VM (SOC lab) - TEMPLATE.
+# Build-WazuhVM.ps1 -Step Seed fills in the placeholders and writes the real file to
+# C:\Lab\VMs\Wazuh\seed\content\user-data, then packs it into cidata.iso (label CIDATA).
+#   __ADMIN_USER__     admin login name
+#   __PASSWORD_HASH__  SHA-512 crypt hash ($6$...), made locally by openssl - never the password
+#   __SSH_PUBKEY__     contents of %USERPROFILE%\.ssh\lab\wazuh_ed25519.pub
+# The first line MUST stay "#cloud-config". File must be UTF-8 without BOM, LF line endings.
+# ======================================================================================
+autoinstall:
+  version: 1
+
+  # ---- Language, keyboard, clock (UTC keeps SIEM timestamps unambiguous) --------------
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+  timezone: Etc/UTC
+
+  # Full "Ubuntu Server" install (not the minimized variant); don't self-update installer.
+  source:
+    id: ubuntu-server
+  refresh-installer:
+    update: false
+
+  # ---- Network (netplan v2). NICs matched by the fixed MACs set in Wazuh.vmx ----------
+  network:
+    version: 2
+    ethernets:
+      # NIC1 - VMware NAT (VMnet8): DHCP gives address, default route and DNS for downloads.
+      nat0:
+        match:
+          macaddress: "__NIC1_MAC__"
+        dhcp4: true
+        dhcp6: false
+      # NIC2 - LabNet (VMnet10): static address only. No gateway/routes, no DNS servers,
+      # no IPv6 autoconfig, so nothing on LabNet can steer this server's traffic.
+      lab0:
+        match:
+          macaddress: "__NIC2_MAC__"
+        dhcp4: false
+        dhcp6: false
+        accept-ra: false
+        link-local: []
+        addresses:
+          - 10.10.10.10/24
+
+  # ---- Disk: use the entire (only) disk, LVM, root LV grows to fill it -----------------
+  storage:
+    layout:
+      name: lvm
+      sizing-policy: all
+
+  # ---- Admin account ----------------------------------------------------------------
+  identity:
+    hostname: wazuh
+    realname: SOC Admin
+    username: __ADMIN_USER__
+    password: "__PASSWORD_HASH__"
+
+  # ---- OpenSSH server: key-only login (password still works on console and for sudo) --
+  ssh:
+    install-server: true
+    allow-pw: false
+    authorized-keys:
+      - "__SSH_PUBKEY__"
+
+  # ---- No snaps; security updates applied during install ------------------------------
+  snaps: []
+  updates: security
+
+  # ---- TEMPORARY passwordless sudo for scripted setup (user's choice) -----------------
+  # Lets the build scripts run Wazuh install + rule deployment over key-only SSH.
+  # Build-WazuhVM.ps1 -Step Lockdown deletes this file and proves "sudo -n true" fails.
+  # visudo -c checks the syntax so a typo can't break sudo for good.
+  late-commands:
+    - "echo '__ADMIN_USER__ ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/90-lab-bootstrap"
+    - "chmod 0440 /target/etc/sudoers.d/90-lab-bootstrap"
+    - "curtin in-target --target=/target -- visudo -cf /etc/sudoers.d/90-lab-bootstrap"
+
+  # Power off when finished so the build script can detach the ISOs before first boot.
+  shutdown: poweroff

@@ -1,0 +1,30 @@
+<!--
+  ======================================================================================
+  local_rules.server.xml - Wazuh-Server lane (Claude Code) part of local_rules.xml
+  ======================================================================================
+  Rule ID plan for /var/ossec/etc/rules/local_rules.xml (custom range 100000-120000):
+    100000-100099  Wazuh-Server lane (this file): infrastructure / deployment checks
+    100100-100999  Antigravity lane: detections\local_rules-draft.xml (included unmodified)
+
+  Build-WazuhVM.ps1 -Step Rules assembles the deployed file from:
+    1. this file
+    2. C:\Lab\detections\local_rules-draft.xml  (read only - owned by Antigravity)
+  then runs wazuh-analysisd -t, restarts the manager and proves rule 100000 fires
+  with wazuh-logtest. Problems found in the draft are reported in STATUS.md for
+  Antigravity to fix; this lane never edits files in detections\.
+-->
+
+<group name="local,soc_lab,server,">
+
+  <!--
+    Rule 100000 - deployment marker. Fires on any log line containing SOCLAB-RULETEST,
+    e.g. "logger -t soclab SOCLAB-RULETEST" on the manager. Level 3: visible in
+    wazuh-logtest and archives, low enough not to clutter alert dashboards.
+  -->
+  <rule id="100000" level="3">
+    <match>SOCLAB-RULETEST</match>
+    <description>SOC Lab: local_rules.xml is loaded (test marker seen)</description>
+    <group>soclab_selftest,</group>
+  </rule>
+
+</group>

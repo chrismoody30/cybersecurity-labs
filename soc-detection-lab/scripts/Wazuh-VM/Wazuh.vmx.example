@@ -1,0 +1,92 @@
+.encoding = "UTF-8"
+# EXAMPLE - sanitized copy published by Publish-Lab.ps1: MAC addresses replaced with __NICn_MAC__.
+# ======================================================================================
+# Wazuh VM - VMware Workstation 17.6.4 configuration (SOC lab)
+# Reference copy. Build-WazuhVM.ps1 -Step Prepare copies it to C:\Lab\VMs\Wazuh\Wazuh.vmx.
+# Lines starting with # are comments; Workstation may drop them when it rewrites the file.
+# ======================================================================================
+
+# ---- Hardware generation and identity ------------------------------------------------
+config.version = "8"
+# Hardware version 21 = Workstation 17.x
+virtualHW.version = "21"
+displayName = "Wazuh"
+guestOS = "ubuntu-64"
+
+# ---- Firmware: UEFI with Secure Boot (Ubuntu's signed shim boots fine) -----------------
+firmware = "efi"
+uefi.secureBoot.enabled = "TRUE"
+
+# ---- CPU and memory: 4 vCPU (1 socket x 4 cores), 8 GB RAM ----------------------------
+numvcpus = "4"
+cpuid.coresPerSocket = "4"
+memsize = "8192"
+
+# ---- PCI/PCIe layout Workstation uses for modern guests (needed for vmxnet3, NVMe) -----
+pciBridge0.present = "TRUE"
+pciBridge4.present = "TRUE"
+pciBridge4.virtualDev = "pcieRootPort"
+pciBridge4.functions = "8"
+pciBridge5.present = "TRUE"
+pciBridge5.virtualDev = "pcieRootPort"
+pciBridge5.functions = "8"
+pciBridge6.present = "TRUE"
+pciBridge6.virtualDev = "pcieRootPort"
+pciBridge6.functions = "8"
+pciBridge7.present = "TRUE"
+pciBridge7.virtualDev = "pcieRootPort"
+pciBridge7.functions = "8"
+vmci0.present = "TRUE"
+hpet0.present = "TRUE"
+
+# ---- Disk: 60 GB single growable file (created by vmware-vdiskmanager -t 0) on NVMe ---
+nvme0.present = "TRUE"
+nvme0:0.present = "TRUE"
+nvme0:0.fileName = "Wazuh.vmdk"
+
+# ---- CD-ROMs (SATA). Removed by Build-WazuhVM.ps1 -Step Finalize after install --------
+# sata0:0 = Ubuntu Server installer; sata0:1 = NoCloud seed (volume label CIDATA)
+sata0.present = "TRUE"
+sata0:0.present = "TRUE"
+sata0:0.deviceType = "cdrom-image"
+sata0:0.fileName = "C:\Lab\ISOs\ubuntu-24.04.5-live-server-amd64.iso"
+sata0:0.startConnected = "TRUE"
+sata0:1.present = "TRUE"
+sata0:1.deviceType = "cdrom-image"
+sata0:1.fileName = "C:\Lab\VMs\Wazuh\seed\cidata.iso"
+sata0:1.startConnected = "TRUE"
+
+# ---- NIC1: NAT (VMnet8), DHCP in the guest - for package downloads during setup -------
+# Fixed MAC from the VMware static range (00:50:56 prefix, 3rd byte 00-3F) so netplan can match it.
+ethernet0.present = "TRUE"
+ethernet0.connectionType = "nat"
+ethernet0.virtualDev = "vmxnet3"
+ethernet0.addressType = "static"
+ethernet0.address = "__NIC1_MAC__"
+ethernet0.startConnected = "TRUE"
+
+# ---- NIC2: Custom VMnet10 "LabNet", static 10.10.10.10/24 in the guest ----------------
+ethernet1.present = "TRUE"
+ethernet1.connectionType = "custom"
+ethernet1.vnet = "VMnet10"
+ethernet1.virtualDev = "vmxnet3"
+ethernet1.addressType = "static"
+ethernet1.address = "__NIC2_MAC__"
+ethernet1.startConnected = "TRUE"
+
+# ---- Devices a SIEM server does not need: off -----------------------------------------
+usb.present = "FALSE"
+ehci.present = "FALSE"
+sound.present = "FALSE"
+floppy0.present = "FALSE"
+serial0.present = "FALSE"
+
+# ---- Host<->guest isolation: no clipboard, drag-and-drop or shared folders ------------
+isolation.tools.copy.disable = "TRUE"
+isolation.tools.paste.disable = "TRUE"
+isolation.tools.dnd.disable = "TRUE"
+isolation.tools.hgfs.disable = "TRUE"
+sharedFolder.maxNum = "0"
+
+# Guest keeps its own clock via NTP/chrony (log timestamps matter in a SIEM).
+tools.syncTime = "FALSE"
