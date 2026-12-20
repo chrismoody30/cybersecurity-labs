@@ -1,0 +1,50 @@
+<!--
+  proposed-rule-changes-2026-12-20.xml - REFERENCE ONLY (Claude Code lane). Build-WazuhVM.ps1 never reads
+  this file. The source of truth for these rules is detections\local_rules-draft.xml (Antigravity lane);
+  these blocks are what should replace or join the matching rules there.
+
+  Why each change (evidence from tests T3-T5, 2026-12-16 UTC):
+  - 100103: missed T3 through PRECEDENCE. Stock 92300 (if_group sysmon_event_13, Run keys) -> 92302
+    (reg.exe) claims the event before 100103 (if_sid 61615) is tried. The pattern itself matches the
+    real HKU\<SID>\...\Run\ value. Fix: hang 100103 off the rules that claim the event. Any other child
+    of 92300 found by rule-checks.sh -children must be added to the if_sid list too.
+  - 100106: validated on 2 runs (user-approved): [DRAFT] removed from the description only.
+  - 100107: missed T5 through PRECEDENCE (60000 -> 60007 -> 63100 -> 63104 claims Event 104). Fix: child
+    of 63104. Event 104 details live under win.logFileCleared.*, never win.eventdata.*. 1102 (Security log
+    cleared) is not covered here; it needs its own rule once a sample exists.
+  - 100120: tuning candidate #4. 92213 (level 15, mail) ignores the creating process and fires on every
+    PowerShell start. Child at level 3 ONLY for Windows PowerShell writing its own policy-test file.
+    Deliberately NOT sdiagnhost.exe: it was the Follina execution host (CVE-2022-30190), so its copies of
+    the same file stay at 92213 level 15 by design. Never match on the filename alone.
+  Decoded eventchannel paths carry doubled backslashes, hence \\\\ per separator in PCRE2.
+-->
+
+  <rule id="100103" level="8">
+    <if_sid>92300, 92302</if_sid>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\\\Software\\\\(Wow6432Node\\\\)?Microsoft\\\\Windows\\\\CurrentVersion\\\\Run(Once)?\\\\</field>
+    <description>SOC Lab [DRAFT]: Registry Run/RunOnce persistence key modified ($(win.eventdata.targetObject))</description>
+    <mitre>
+      <id>T1547.001</id>
+    </mitre>
+    <group>sysmon_event_13,persistence,registry_run_key,</group>
+  </rule>
+
+  <!-- 100106: only the description changes ([DRAFT] removed). -->
+  <description>SOC Lab: Windows Event Log cleared via wevtutil.exe</description>
+
+  <rule id="100107" level="10">
+    <if_sid>63104</if_sid>
+    <description>SOC Lab [DRAFT]: Windows event log cleared: $(win.logFileCleared.channel) (Event 104)</description>
+    <mitre>
+      <id>T1070.001</id>
+    </mitre>
+    <group>windows_eventlog,defense_evasion,log_clearing,</group>
+  </rule>
+
+  <rule id="100120" level="3">
+    <if_sid>92213</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)^C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1\.0\\\\powershell\.exe$</field>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)^C:\\\\Users\\\\[^\\\\]+\\\\AppData\\\\Local\\\\Temp\\\\__PSScriptPolicyTest_[a-z0-9]{8}\.[a-z0-9]{3}\.ps1$</field>
+    <description>SOC Lab [DRAFT]: PowerShell execution-policy test file in user Temp (tuned 92213; powershell.exe only)</description>
+    <group>sysmon_event_11,tuning,</group>
+  </rule>
