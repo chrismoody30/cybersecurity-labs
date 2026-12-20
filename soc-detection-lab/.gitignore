@@ -16,3 +16,6 @@ user-data
 autounattend.xml
 STATUS.md
 HANDOFFS.md
+# Unredacted screenshots are never published (redacted copies only, made at Stage).
+raw/
+Screenshots/raw/

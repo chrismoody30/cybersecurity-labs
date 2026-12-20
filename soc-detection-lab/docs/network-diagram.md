@@ -31,23 +31,24 @@ flowchart TB
     Switch <-->|"Static 10.10.10.50/24"| Kali
 
     Win11 -->|"Sysmon + Windows Logs<br/>Wazuh Agent TCP 1514 / 1515"| Wazuh
-    Kali -->|"Simulated Attacks<br/>(HTTP 8000, SMB 445, RDP 3389)"| Win11
+    Win11 -.->|"Planned test (T1105): HTTP TCP 8000<br/>(victim fetches test file from Kali)"| Kali
+    Kali -.->|"Planned tests (e.g. T1110.001)<br/>SMB/RDP currently disabled on victim"| Win11
 
     HostNatNIC -.-> NatSwitch
-    NatSwitch -.->|"Temporary NIC1 (DHCP 192.168.75.x)<br/>Disconnect after Wazuh setup"| Wazuh
+    NatSwitch -.->|"Temporary NIC1 (setup only)<br/>Disconnected 2026-12-15"| Wazuh
 ```
 
-> **Note:** Dashed lines represent the temporary `VMnet8` NAT connection used strictly for initial OS/Wazuh package downloads. Disconnect Wazuh NIC1 after installation so no lab VM is dual-homed during attack simulations. `VMnet0` (bridged) and `VMnet1` (`192.168.109.0/24`) are unused by the lab.
+> **Note:** Dashed lines show either planned test flows or the temporary `VMnet8` NAT link used only during initial setup (now disconnected on Wazuh, Kali, and removed on Win11 so no lab VM is dual-homed). `VMnet0` (bridged) and `VMnet1` (`192.168.109.0/24`) are unused by the lab.
 
 ---
 
 ## IP Addressing & Expected Traffic Flows
 
-| Source | Destination | Protocol / Port | Purpose |
+| Source | Destination | Protocol / Port | Status & Purpose |
 |---|---|---|---|
-| Host PC (`10.10.10.1`) | Wazuh (`10.10.10.10`) | TCP `22` | Key-only SSH administration (`socadmin`) |
-| Host PC (`10.10.10.1`) | Wazuh (`10.10.10.10`) | TCP `443` | Wazuh Dashboard Web UI (HTTPS) |
-| Win11 Victim (`10.10.10.20`) | Wazuh (`10.10.10.10`) | TCP `1515` | Wazuh Agent initial enrollment |
-| Win11 Victim (`10.10.10.20`) | Wazuh (`10.10.10.10`) | TCP `1514` | Wazuh Agent encrypted log shipping (Sysmon + Windows Event Logs) |
-| Kali (`10.10.10.50`) | Win11 Victim (`10.10.10.20`) | TCP `445` / `3389` / `135` | Simulated reconnaissance & brute-force tests |
-| Win11 Victim (`10.10.10.20`) | Kali (`10.10.10.50`) | TCP `8000` | Simulated LOLBin download (`certutil.exe`) from Kali lab HTTP server |
+| Host PC (`10.10.10.1`) | Wazuh (`10.10.10.10`) | TCP `22` | Active — Key-only SSH administration (`socadmin`) |
+| Host PC (`10.10.10.1`) | Wazuh (`10.10.10.10`) | TCP `443` | Active — Wazuh Dashboard Web UI (HTTPS) |
+| Win11 Victim (`10.10.10.20`) | Wazuh (`10.10.10.10`) | TCP `1515` | Active — Wazuh Agent enrollment |
+| Win11 Victim (`10.10.10.20`) | Wazuh (`10.10.10.10`) | TCP `1514` | Active — Wazuh Agent encrypted log shipping (Sysmon + Windows Event Logs) |
+| Win11 Victim (`10.10.10.20`) | Kali (`10.10.10.50`) | TCP `8000` | Planned test (`T1105`) — Victim initiates HTTP fetch of benign test file from Kali lab server |
+| Kali (`10.10.10.50`) | Win11 Victim (`10.10.10.20`) | TCP `445` / `3389` / `135` | Planned test (`T1110.001`) — SMB and RDP are currently **disabled** on the victim |
