@@ -29,6 +29,18 @@
 .NOTES
     Needs Git for Windows and GitHub CLI (signed in with "gh auth login"; token in the keyring).
     Git uses gh as its credential helper for the push only (-c on the command line); no global change.
+
+    REDACTION POLICY (set by the lab owner 2026-12-15; apply the same way on every Stage):
+      KEEP   - the lab VM account name "winadmin" and the lab host/agent name "Win11-Victim"
+               (both already public in the build log); file hashes of public Microsoft binaries;
+               the OneDrive AppData path in the rule 92910 description.
+      REDACT - Windows security identifiers (SIDs, e.g. S-1-5-21-...); Sysmon/Windows logon GUIDs;
+               process GUIDs (ProcessGuid, ParentProcessGuid). In screenshots: solid black boxes
+               listed in $Redactions. In text: the leak scan stops on them (see Get-LeakChecks).
+      ALWAYS - everything already scanned for below (hashes of passwords, keys, tokens, MACs, the
+               host's own username/computer name, home LAN, Tailscale, personal email).
+      Unredacted captures live in C:\Lab\Screenshots\raw\ and are never published; only redacted,
+      metadata-stripped copies made at Stage are.
 #>
 [CmdletBinding()]
 param(
@@ -68,6 +80,23 @@ $Redactions = @{
     # nmap output: the three "MAC Address: ..." values (host adapter, Wazuh, Win11)
     '06-kali-nmap-no-internet.png' = @(@(150, 257, 160, 26), @(150, 305, 160, 26), @(150, 353, 160, 26))
 }
+# Test evidence published by CROP (lab owner's rule, 2026-12-20): no pixel redaction of SIDs/GUIDs.
+# Each published image is cut from an unredacted capture in C:\Lab\Screenshots\raw\ (never published
+# itself) to the rule/alert rows only; any row or column part showing a SID or GUID is left out.
+# Key = published file name. Src = raw file, Sha = SHA-256 of that raw file (reviewed by eye),
+# Parts = crop rectangles (x, y, width, height) placed side by side, left to right; all the same height.
+$Crops = [ordered]@{
+    '01-T1059-rule-100100-fields.png' = @{ Src = '01-T1059-alert-rule-fields.png'
+        Sha = '82B9D7949E2A9F2E4BA58A7C17E656BBC2836BBC063A41789A890754EAAE6DDA'; Parts = @(, @(0, 874, 1249, 314)) }                         # rule.* fields only (no message/full_log)
+    '02-T1053-alerts-100101-100102.png' = @{ Src = '02b-T1053-results-table-100101-vs-100102.png'
+        Sha = '473B6723DC16F217FA5B151F281000EC81EC5C3E650B55FFA12F848E63C49F6A'; Parts = @(, @(0, 455, 2544, 180)) }                         # hit count + both alert rows
+    '03-T1547-retest-100103-100120.png' = @{ Src = '03b-T1547-retest-100103-and-100120-fired.png'
+        Sha = '82390640AC73884DEE6DC0F89F4FCEA2963C174E215D423324B426EFA63C4249'; Parts = @(@(0, 478, 1014, 152), @(2378, 478, 164, 152)) }   # description cut before "(HKU\<SID>"
+    '04-T1136-alerts-100104-100105.png' = @{ Src = '04-T1136-alert-list-highlighted.png'
+        Sha = '097DAA0A542A6DEEBF699961F3C71EF3587F1FF980C13AF17BFBEA600AF1F594'; Parts = @(, @(0, 0, 2538, 585)) }                           # alert list, no SID/GUID columns
+    '05-T1070-retest-100106-100107.png' = @{ Src = '05b-T1070-retest-100106-and-100107-fired.png'
+        Sha = 'A335D98E0A2FDC7B84958DBEA9FCFF46824E902CF1A96A2181A421243AED421E'; Parts = @(, @(0, 470, 2534, 250)) }                         # hit count + rows down to 100107
+}
 
 # ---- Helpers ---------------------------------------------------------------------------------
 try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false) } catch { }  # read git output as UTF-8
@@ -105,6 +134,10 @@ function Get-LeakChecks {
     $c['private key block']             = '-----BEGIN [A-Z ]*PRIVATE KEY-----|BEGIN[ ]OPENSSH|BEGIN[ ]RSA'
     $c['GitHub token']                  = '\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}'
     $c['MAC address']                   = '(?<![0-9A-Fa-f:-])([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])'
+    # Redaction policy (see .NOTES): machine/domain SIDs and logon/process GUIDs never go public.
+    # Well-known SIDs (S-1-5-18 etc.) and provider GUIDs are fine and are not matched.
+    $c['Windows SID (S-1-5-21-...)']    = '\bS-1-5-21-\d{6,10}-\d{6,10}-\d{6,10}(-\d+)?\b'
+    $c['logon/process GUID']            = '(?i)(logon|process)Guid[\s"'':=\\]*\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
     # Username only inside a path (C:\Users\<name>, /c/Users/<name>, /home/<name>), any case, so the
     # author's display name in the docs is not flagged.
     $u = [regex]::Escape($env:USERNAME)
@@ -161,6 +194,8 @@ function Get-DenyReason([string]$Rel) {
     # Returns why a C:\Lab-relative path must never be published, or $null if it may be.
     $leaf = Split-Path $Rel -Leaf
     if ($Rel  -match '(?i)(^|\\)(Backups|Keys|VMs|ISOs|Downloads|Tools|seed|\.ssh)(\\|$)') { return 'private folder' }
+    # Unredacted screenshots (user's rule, 2026-12-15): never published; redacted copies are made at Stage only.
+    if ($Rel  -match '(?i)(^|\\)Screenshots\\raw(\\|$)|(^|\\)raw\\[^\\]+\.(png|jpe?g|bmp|gif|webp)$') { return 'raw (unredacted) screenshot' }
     if ($leaf -match '(?i)^(STATUS|HANDOFFS)\.md$')                                    { return 'coordination file' }
     if ($leaf -match '(?i)\.(vmx|vmxf|vmsd|vmdk|nvram|vmem|vmss|iso|img|exe|msi|zip|7z|cab|dll|sys|pem|key|pfx|p12|kdbx)$') { return 'VM/binary/key file type' }
     if ($leaf -match '(?i)user-data|autounattend|unattend')                            { return 'answer file (sanitized example published instead)' }
@@ -280,101 +315,80 @@ function Export-Screenshots {
         Write-Host ("  {0}: chunks {1}; redaction boxes {2} (solid black verified)" -f $f.Name, (($chunks -split ',' | Select-Object -Unique) -join '/'), @($Redactions[$f.Name] | Where-Object { $_ }).Count)
         $count++
     }
+    # Cropped test evidence from Screenshots\raw (see $Crops). Only the listed rectangles are copied.
+    $raw = Join-Path $LabRoot 'Screenshots\raw'
+    foreach ($name in $Crops.Keys) {
+        $c = $Crops[$name]; $src = Join-Path $raw $c.Src
+        $hash = (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash
+        if ($hash -ne $c.Sha) { throw "Raw capture $($c.Src) is new or changed (SHA-256 $hash). Review it and its crop rectangles by eye, then update `$Crops." }
+        $h = $c.Parts[0][3]; $w = 0
+        foreach ($p in $c.Parts) { if ($p[3] -ne $h) { throw "$name crop parts must share one height." }; $w += $p[2] }
+        $img = [Drawing.Image]::FromFile($src)
+        try {
+            $bmp = New-Object Drawing.Bitmap $w, $h, ([Drawing.Imaging.PixelFormat]::Format24bppRgb)
+            $g = [Drawing.Graphics]::FromImage($bmp); $x = 0
+            try {
+                foreach ($p in $c.Parts) {
+                    if ($p[0] + $p[2] -gt $img.Width -or $p[1] + $p[3] -gt $img.Height) { throw "$name crop $($p -join ',') is outside $($c.Src)." }
+                    $g.DrawImage($img, (New-Object Drawing.Rectangle $x, 0, $p[2], $p[3]), (New-Object Drawing.Rectangle $p[0], $p[1], $p[2], $p[3]), [Drawing.GraphicsUnit]::Pixel)
+                    $x += $p[2]
+                }
+            } finally { $g.Dispose() }
+            $target = Join-Path $out $name
+            $bmp.Save($target, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+        } finally { $img.Dispose() }
+        Remove-PngMetadata $target
+        $chunks = Assert-CleanScreenshot $target @()
+        Write-Host ("  {0} <- crop of raw {1} ({2} part(s), {3}x{4}): chunks {5}" -f $name, $c.Src, $c.Parts.Count, $w, $h, (($chunks -split ',' | Select-Object -Unique) -join '/'))
+        $count++
+    }
     return $count
 }
 
-# ---- Portfolio README (generated from docs\README.md + docs\BUILD-LOG.md) -----------------------
-function Get-MdSection([string]$Md, [string]$Title) {
-    # Body of the first heading whose text (ignoring "2." style numbers) starts with $Title, up to
-    # the next heading of the same or higher level. Headings inside ``` fences are ignored.
-    $lines = $Md -split "`r?`n"; $out = $null; $level = 0; $fence = $false
-    foreach ($line in $lines) {
-        if ($line -match '^\s*```') { $fence = -not $fence }
-        if (-not $fence -and $line -match '^(#{1,6})\s+(?:\d+(?:\.\d+)*\.?\s+)?(.+?)\s*$') {
-            $lvl = $matches[1].Length; $t = $matches[2]
-            if ($null -ne $out) { if ($lvl -le $level) { break } }
-            elseif ($t -like "$Title*") { $out = New-Object Collections.Generic.List[string]; $level = $lvl; continue }
-        }
-        if ($null -ne $out) { $out.Add($line) }
-    }
-    if ($null -eq $out) { throw "Section '$Title' not found - update Get-MdSection callers in Publish-Lab.ps1." }
-    return (($out -join "`n").Trim() -replace '(\n\s*-{3,}\s*)+$', '').Trim()
-}
+# ---- Portfolio README (docs\README.md published as the lab's front page) -------------------------
+# docs\README.md is written as the portfolio page itself (owner/Antigravity lane). Stage publishes it
+# as soc-detection-lab\README.md with only these changes: links fixed for the repo layout, a
+# "generated" comment under the title, and Screenshots + Repository layout sections inserted before
+# "## Scope and safety" (or appended if that heading is missing). The page's wording is not changed.
 function New-PortfolioReadme {
-    $readme = [IO.File]::ReadAllText((Join-Path $LabRoot 'docs\README.md'))
-    $log    = [IO.File]::ReadAllText((Join-Path $LabRoot 'docs\BUILD-LOG.md'))
-    # Fix links: docs\README.md lives in docs\, the portfolio README one level up.
-    $fix = { param($s) $s -replace '\(network-diagram\.md\)', '(docs/network-diagram.md)' `
-                          -replace '\.\./detections/local_rules-draft\.xml', 'detections/local_rules.xml' `
-                          -replace '\.\./detections/', 'detections/' }
-    $head   = ($log -split "`r?`n---")[0]
-    $intro  = (($head -split "`r?`n") | Where-Object { $_ -and $_ -notmatch '^(#|\*\*)' }) -join ' '
-    $status = if ($log -match '(?m)^\*\*Status:\*\*\s*(.+)$') { $matches[1].Trim() } else { 'in progress' }
-    $shots  = Get-ChildItem (Join-Path $Dest 'screenshots') -Filter *.png -ErrorAction SilentlyContinue | Sort-Object Name |
-              ForEach-Object { "![$($_.BaseName)](screenshots/$($_.Name))" }
-    $tree = @'
-```
-soc-detection-lab/
-  README.md                 this page (generated)
-  BUILD-LOG.md              full build log: steps, decisions, problems and fixes
-  docs/network-diagram.md   Mermaid topology + IP/port reference
-  detections/               attack test plan + deployed Wazuh local_rules.xml
-  scripts/                  build and publish scripts (sanitized examples for VM/answer files)
-  screenshots/              evidence (metadata stripped, MACs redacted)
-```
-'@
-    $md = @"
-# SOC Detection Lab: Wazuh SIEM, Sysmon, Windows 11 victim, Kali attacker
+    $md = [IO.File]::ReadAllText((Join-Path $LabRoot 'docs\README.md')) -replace "`r`n", "`n"
+    # Links: docs\README.md lives in docs\, the published README one level up (BUILD-LOG.md is at the
+    # top level in both places, so it needs no change).
+    $md = $md -replace '\(network-diagram\.md\)', '(docs/network-diagram.md)' `
+              -replace '\(attacks/', '(docs/attacks/' `
+              -replace '\.\./detections/local_rules-draft\.xml', 'detections/local_rules.xml' `
+              -replace '\.\./detections/', 'detections/'
+    $md = [regex]::Replace($md, '\A(# [^\n]*\n)', "`$1`n<!-- Generated by scripts/Publish-Lab.ps1 from docs/README.md in the lab. Edit that, not this file. -->`n", 1)
+    $shots = Get-ChildItem (Join-Path $Dest 'screenshots') -Filter *.png -ErrorAction SilentlyContinue | Sort-Object Name |
+             ForEach-Object { "![$($_.BaseName)](screenshots/$($_.Name))" }
+    $extra = @"
+## Screenshots
 
-<!-- Generated by scripts/Publish-Lab.ps1 from docs/README.md and BUILD-LOG.md in the lab. Edit those, not this file. -->
-
-$intro
-
-**Status:** $status
-
-[Build log](BUILD-LOG.md) | [Network diagram](docs/network-diagram.md) | [Attack test plan](detections/attack-test-plan.md) | [Detection rules](detections/local_rules.xml) | [Scripts](scripts/)
-
-## Highlights
-
-$(Get-MdSection $log 'Interview talking points')
-
-## Architecture
-
-$(Get-MdSection $log 'Architecture')
-
-## Network configuration
-
-$(& $fix (Get-MdSection $readme 'Network Configuration'))
-
-## How it was built
-
-$(& $fix (Get-MdSection $readme 'Build Overview'))
-
-## Detections and attack validation
-
-$(& $fix (Get-MdSection $readme 'Detections'))
-
-## Results so far
-
-$(Get-MdSection $log 'First results')
-
-### Screenshots
+Metadata stripped. Test evidence is cropped to the alert rows and rule fields, so no SIDs or GUIDs are shown.
 
 $($shots -join "`n`n")
 
-## Lessons learned
-
-$(& $fix (Get-MdSection $readme 'Lessons Learned'))
+---
 
 ## Repository layout
 
-$tree
+``````
+soc-detection-lab/
+  README.md                 this page (generated from docs/README.md)
+  BUILD-LOG.md              full build log: steps, decisions, problems and fixes
+  docs/network-diagram.md   Mermaid topology + IP/port reference
+  docs/attacks/             one write-up per tested technique, plus false-positive tuning
+  detections/               attack test plan + deployed Wazuh local_rules.xml
+  scripts/                  build and publish scripts (sanitized examples for VM/answer files)
+  screenshots/              evidence (metadata stripped, cropped/redacted)
+``````
 
-## Scope and safety
+---
 
-All work runs in an isolated host-only virtual network on personal equipment. Attack tools live only
-inside the lab VMs, never on the host. Nothing here is used against systems without authorization.
+
 "@
+    $at = $md.IndexOf("`n## Scope and safety")
+    if ($at -ge 0) { $md = $md.Insert($at + 1, $extra) } else { $md = $md.TrimEnd() + "`n`n---`n`n" + $extra.TrimEnd() }
     Write-Text (Join-Path $Dest 'README.md') ($md.TrimEnd() + "`n")   # end with exactly one newline
 }
 
@@ -420,6 +434,9 @@ function Invoke-Stage {
     $plan.Add(@('docs\BUILD-LOG.md', 'BUILD-LOG.md'))
     Get-ChildItem (Join-Path $LabRoot 'docs') -File -Filter *.md | Where-Object Name -notin 'README.md', 'BUILD-LOG.md' |
         ForEach-Object { $plan.Add(@("docs\$($_.Name)", "docs\$($_.Name)")) }
+    # Per-test write-ups (linked from the README's Detections table).
+    Get-ChildItem (Join-Path $LabRoot 'docs\attacks') -File -Filter *.md -ErrorAction SilentlyContinue |
+        ForEach-Object { $plan.Add(@("docs\attacks\$($_.Name)", "docs\attacks\$($_.Name)")) }
     Get-ChildItem (Join-Path $LabRoot 'detections') -File -Filter *.md | ForEach-Object { $plan.Add(@("detections\$($_.Name)", "detections\$($_.Name)")) }
     $plan.Add(@('Scripts\Wazuh-VM\local_rules.xml', 'detections\local_rules.xml'))   # the DEPLOYED rule set
     Get-ChildItem (Join-Path $LabRoot 'Scripts') -File -Recurse | ForEach-Object {
@@ -433,6 +450,13 @@ function Invoke-Stage {
         $to = Join-Path $Dest $item[1]
         New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
         Copy-Item -LiteralPath (Join-Path $LabRoot $item[0]) -Destination $to
+        # Link fix for the repo layout: in the lab BUILD-LOG.md sits in docs\, in the repo it is at the top of
+        # soc-detection-lab\, so docs/attacks pages need one more "../" (same idea as the README's attacks/ fix).
+        if ($item[1] -like 'docs\attacks\*.md') {
+            $md = [IO.File]::ReadAllText($to)
+            $fixed = $md -replace '\]\(\.\./BUILD-LOG\.md', '](../../BUILD-LOG.md'
+            if ($fixed -ne $md) { Write-Text $to $fixed }
+        }
         $copied++
     }
     Write-Host "Copied $copied allowlisted files; skipped $($skipped.Count):"; $skipped | Write-Host
@@ -460,6 +484,9 @@ user-data
 autounattend.xml
 STATUS.md
 HANDOFFS.md
+# Unredacted screenshots are never published (redacted copies only, made at Stage).
+raw/
+Screenshots/raw/
 '@
     Write-Text (Join-Path $Dest '.gitattributes') "*.sh text eol=lf`n*.png binary`n*.jpg binary`n"
     if (Add-RootReadmeLink) { Write-Host 'Root README.md: link to soc-detection-lab added.' }
@@ -496,7 +523,11 @@ function Invoke-Commit {
     foreach ($g in $groups) {
         $st = G (@('diff', '--cached', '--name-status', '--') + $g.Paths) -NoStderr
         if (-not $st) { continue }
-        $verb  = if (@($st | Where-Object { $_ -notmatch '^A\s' }).Count -eq 0) { 'add' } else { 'update' }
+        # "add" when every file is new, or when existing files only gain lines (e.g. a new link in the
+        # root README); otherwise "update".
+        $del   = (G (@('diff', '--cached', '--numstat', '--') + $g.Paths) -NoStderr | ForEach-Object { ($_ -split "`t")[1] } |
+                  Where-Object { $_ -match '^\d+$' } | Measure-Object -Sum).Sum
+        $verb  = if (@($st | Where-Object { $_ -notmatch '^A\s' }).Count -eq 0 -or $del -eq 0) { 'add' } else { 'update' }
         $scope = if ($g.NoScope) { '' } else { "($LabDir)" }
         $msg   = "$($g.Type)$scope`: $verb $($g.What)"
         G (@('commit', '-q', '-m', $msg, '-m', $Trailer, '--') + $g.Paths) | Out-Null
@@ -512,7 +543,10 @@ function Invoke-Commit {
     $helper = "!'" + ($GhExe -replace '\\', '/') + "' auth git-credential"
     G @('-c', 'credential.helper=', '-c', "credential.helper=$helper", 'push', '-u', 'origin', "HEAD:refs/heads/$branch") | Write-Host
 
-    # Pull request into main.
+    # Pull request into main. If this branch already has an open PR, the push above updated it: report it
+    # and stop, instead of failing on "a pull request already exists".
+    $existing = Invoke-Native $GhExe @('pr', 'list', '--repo', $Repo, '--head', $branch, '--state', 'open', '--json', 'url', '--jq', '.[0].url') -NoStderr
+    if ($existing) { Write-Host "Updated existing pull request: $existing"; return }
     if (-not $PrTitle) { $PrTitle = "docs($LabDir): publish $($branch.Substring(15)) ($($branch.Substring(4, 10)))" }
     if (-not $Summary) { $Summary = 'Publishes the current state of the SOC detection lab from the private lab folder.' }
     $stat    = (G @('diff', '--stat=100', 'origin/main...HEAD') -NoStderr) -join "`n"
